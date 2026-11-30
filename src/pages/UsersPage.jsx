@@ -1,34 +1,106 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { useData } from '../contexts/DataContext';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
 import { Input, Select } from '../components/ui/Input';
 import StatusChip from '../components/ui/StatusChip';
 import DataTable from '../components/shared/DataTable';
-import { UserCheck, Plus, Shield, User, Key } from 'lucide-react';
+import { Plus, Shield, User, Key, CheckCircle, AlertCircle } from 'lucide-react';
+
+const INITIAL_FORM = {
+  full_name: '',
+  email: '',
+  role: '',
+  password: '',
+  confirm_password: ''
+};
 
 export default function UsersPage() {
-  const [users, setUsers] = useState([
-    { id: 'u-1', full_name: 'Jewel (Owner)', email: 'owner@jewelssandals.ph', role: 'Admin', status: 'Active' },
-    { id: 'u-2', full_name: 'Ana Cashier', email: 'cashier@jewelssandals.ph', role: 'Cashier', status: 'Active' },
-    { id: 'u-3', full_name: 'Mark Stockkeeper', email: 'stock@jewelssandals.ph', role: 'Staff', status: 'Active' }
-  ]);
+  const { user, createStaffAccount } = useAuth();
+  const { data, updateSettings, logActivity } = useData();
+
+  const users = useMemo(() => {
+    const saved = Array.isArray(data.settings?.staff_users) ? data.settings.staff_users : [];
+    if (!user?.email) return saved;
+    const hasCurrentUser = saved.some(
+      (entry) => entry.email?.toLowerCase() === user.email.toLowerCase()
+    );
+    if (hasCurrentUser) return saved;
+    return [
+      {
+        id: user.id,
+        full_name: user.full_name,
+        email: user.email,
+        role: user.role,
+        status: 'Active'
+      },
+      ...saved
+    ];
+  }, [data.settings?.staff_users, user]);
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState({ full_name: '', email: '', role: '' });
+  const [form, setForm] = useState(INITIAL_FORM);
+  const [formError, setFormError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState(null);
 
-  const handleAddUser = (e) => {
+  const openAddModal = () => {
+    setForm(INITIAL_FORM);
+    setFormError('');
+    setModalOpen(true);
+  };
+
+  const handleAddUser = async (e) => {
     e.preventDefault();
+    setFormError('');
+
     if (!form.role) {
-      alert('Select a role for this staff account.');
+      setFormError('Select a role for this staff account.');
       return;
     }
-    setUsers(prev => [
-      ...prev,
-      { ...form, id: 'u-' + Date.now(), status: 'Active' }
-    ]);
+    if (form.password.length < 6) {
+      setFormError('Password must be at least 6 characters long.');
+      return;
+    }
+    if (form.password !== form.confirm_password) {
+      setFormError('Passwords do not match.');
+      return;
+    }
+
+    const emailLower = form.email.trim().toLowerCase();
+    if (users.some((u) => u.email?.toLowerCase() === emailLower)) {
+      setFormError('A staff account with this email already exists in the directory.');
+      return;
+    }
+
+    setSubmitting(true);
+    const res = await createStaffAccount({
+      full_name: form.full_name,
+      email: form.email,
+      password: form.password,
+      role: form.role
+    });
+    setSubmitting(false);
+
+    if (!res.success) {
+      setFormError(res.error || 'Could not create staff account.');
+      return;
+    }
+
+    const nextUsers = [...users, res.user];
+    updateSettings({ staff_users: nextUsers });
+    logActivity('Staff Account Created', `Created ${res.user.role} account for ${res.user.email}`);
+
     setModalOpen(false);
-    setForm({ full_name: '', email: '', role: '' });
+    setForm(INITIAL_FORM);
+    setNotice({
+      type: 'success',
+      message: res.needsConfirmation
+        ? `Account created for ${res.user.email}. If email confirmation is enabled in Supabase, they must confirm their email before signing in.`
+        : `Account created for ${res.user.email}. They can now sign in with their email and password.`
+    });
   };
 
   const columns = [
@@ -64,7 +136,12 @@ export default function UsersPage() {
     {
       header: 'Status',
       align: 'center',
-      render: (r) => <StatusChip status="completed" label={r.status} />
+      render: (r) => (
+        <StatusChip
+          status={r.status === 'Pending Confirmation' ? 'pending' : 'completed'}
+          label={r.status || 'Active'}
+        />
+      )
     }
   ];
 
@@ -77,17 +154,29 @@ export default function UsersPage() {
             System Users, Role-Based Access Guards & Authorization
           </p>
         </div>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setForm({ full_name: '', email: '', role: '' });
-            setModalOpen(true);
-          }}
-        >
+        <Button variant="primary" onClick={openAddModal}>
           <Plus size={18} />
           <span>Add Staff Account</span>
         </Button>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 p-3 mb-4 text-sm font-bold"
+          style={{
+            background: notice.type === 'success' ? 'var(--mint)' : 'var(--coral)',
+            border: '2px solid var(--ink)',
+            borderRadius: '12px'
+          }}
+        >
+          <div className="flex items-center gap-2">
+            {notice.type === 'success' ? <CheckCircle size={18} /> : <AlertCircle size={18} />}
+            <span>{notice.message}</span>
+          </div>
+          <Button size="sm" onClick={() => setNotice(null)}>Dismiss</Button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
         <Card tape="blue">
@@ -135,11 +224,29 @@ export default function UsersPage() {
       {/* Add Staff Modal */}
       <Modal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => !submitting && setModalOpen(false)}
         title="Add Staff User"
         tape="pink"
       >
         <form onSubmit={handleAddUser}>
+          {formError && (
+            <div
+              role="alert"
+              style={{
+                background: 'var(--coral)',
+                color: 'var(--ink)',
+                border: '2px solid var(--ink)',
+                borderRadius: '12px',
+                padding: '0.6rem',
+                marginBottom: '1rem',
+                fontWeight: 800,
+                fontSize: '0.85rem'
+              }}
+            >
+              {formError}
+            </div>
+          )}
+
           <Input
             label="Staff Full Name"
             required
@@ -169,9 +276,33 @@ export default function UsersPage() {
             <option value="Admin">Administrator (Owner)</option>
           </Select>
 
+          <Input
+            label="Initial Password"
+            type="password"
+            required
+            minLength={6}
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            placeholder="At least 6 characters"
+          />
+
+          <Input
+            label="Confirm Password"
+            type="password"
+            required
+            minLength={6}
+            value={form.confirm_password}
+            onChange={(e) => setForm({ ...form, confirm_password: e.target.value })}
+            placeholder="Re-enter password"
+          />
+
           <div className="flex justify-end gap-2 mt-4">
-            <Button onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button type="submit" variant="primary">Create Staff User</Button>
+            <Button type="button" onClick={() => setModalOpen(false)} disabled={submitting}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting ? 'Creating Account...' : 'Create Staff User'}
+            </Button>
           </div>
         </form>
       </Modal>

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Menu, X, LogOut, ShoppingBag, ShieldCheck, User } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Menu, X, LogOut, UserCog } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useData } from '../../contexts/DataContext';
 import Button from '../ui/Button';
@@ -57,6 +58,15 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }) {
               <span className="app-navbar__role">
                 <StatusChip status={user.role === 'Admin' ? 'completed' : 'new'} label={user.role} />
               </span>
+              <Link
+                to="/account"
+                title="My Account & Password"
+                className="pos-btn pos-btn--sm"
+                style={{ textDecoration: 'none' }}
+              >
+                <UserCog size={16} />
+                <span className="hidden sm:inline">Account</span>
+              </Link>
               <Button size="sm" variant="default" onClick={logout} title="Log Out" className="app-navbar__logout">
                 <LogOut size={16} />
                 <span className="hidden sm:inline">Logout</span>

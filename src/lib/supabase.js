@@ -13,3 +13,19 @@ export const supabase = (supabaseUrl && supabaseAnonKey)
       }
     })
   : null;
+
+/**
+ * Creates a non-persisting Supabase client for isolated auth actions
+ * (such as creating a staff account or verifying a password) without
+ * overwriting the currently logged-in user's session.
+ */
+export function createEphemeralSupabaseClient() {
+  if (!supabaseUrl || !supabaseAnonKey) return null;
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false
+    }
+  });
+}

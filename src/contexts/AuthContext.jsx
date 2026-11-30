@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { supabase } from '../lib/supabase';
+import { supabase, createEphemeralSupabaseClient } from '../lib/supabase';
 
 const AuthContext = createContext(null);
 
@@ -88,11 +88,104 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  /**
+   * Creates a new staff account in Supabase Auth using an isolated client
+   * so the currently signed-in admin's session is preserved.
+   */
+  const createStaffAccount = async ({ full_name, email, password, role }) => {
+    const ephemeral = createEphemeralSupabaseClient();
+    if (!ephemeral) {
+      return { success: false, error: 'Authentication service is not configured.' };
+    }
+
+    try {
+      const { data, error } = await ephemeral.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: {
+            full_name: full_name.trim(),
+            role
+          }
+        }
+      });
+
+      if (error) {
+        return { success: false, error: error.message };
+      }
+
+      if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        return { success: false, error: 'An account with this email already exists.' };
+      }
+
+      if (!data?.user) {
+        return { success: false, error: 'Failed to create staff account.' };
+      }
+
+      return {
+        success: true,
+        needsConfirmation: !data.session,
+        user: {
+          id: data.user.id,
+          email: data.user.email || email.trim(),
+          full_name: full_name.trim(),
+          role,
+          status: data.session ? 'Active' : 'Pending Confirmation'
+        }
+      };
+    } catch (err) {
+      return { success: false, error: err.message || 'An unexpected error occurred.' };
+    }
+  };
+
+  /**
+   * Verifies the current password and updates the authenticated user's password.
+   */
+  const changePassword = async (currentPassword, newPassword) => {
+    if (!supabase || !user?.email) {
+      return { success: false, error: 'You must be signed in to change your password.' };
+    }
+    if (!currentPassword) {
+      return { success: false, error: 'Please enter your current password.' };
+    }
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, error: 'New password must be at least 6 characters long.' };
+    }
+
+    const ephemeral = createEphemeralSupabaseClient();
+    if (!ephemeral) {
+      return { success: false, error: 'Authentication service is not configured.' };
+    }
+
+    try {
+      const { error: verifyError } = await ephemeral.auth.signInWithPassword({
+        email: user.email,
+        password: currentPassword
+      });
+
+      if (verifyError) {
+        return { success: false, error: 'Current password is incorrect.' };
+      }
+
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: newPassword
+      });
+
+      if (updateError) {
+        return { success: false, error: updateError.message };
+      }
+
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message || 'Failed to update password.' };
+    }
+  };
+
   const isAdmin = user?.role === 'Admin';
   const isCashier = user?.role === 'Cashier';
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, isAdmin, isCashier, loading }}>
+    <AuthContext.Provider value={{ user, login, logout, createStaffAccount, changePassword, isAdmin, isCashier, loading }}>
       {children}
     </AuthContext.Provider>
   );

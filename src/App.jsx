@@ -23,6 +23,7 @@ import ReportsPage from './pages/ReportsPage';
 import ArchivedPage from './pages/ArchivedPage';
 import UsersPage from './pages/UsersPage';
 import SettingsPage from './pages/SettingsPage';
+import AccountPage from './pages/AccountPage';
 
 function ProtectedRoute({ children, adminOnly = false }) {
   const { user, isAdmin, loading } = useAuth();
@@ -82,6 +83,7 @@ export default function App() {
               <Route path="cash-flow" element={<CashFlowPage />} />
               <Route path="reports" element={<ReportsPage />} />
               <Route path="archived" element={<ArchivedPage />} />
+              <Route path="account" element={<AccountPage />} />
               <Route path="users" element={<ProtectedRoute adminOnly><UsersPage /></ProtectedRoute>} />
               <Route path="settings" element={<ProtectedRoute adminOnly><SettingsPage /></ProtectedRoute>} />
             </Route>

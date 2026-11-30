@@ -16,6 +16,7 @@ import {
   BarChart3,
   Archive,
   UserCheck,
+  UserCog,
   Settings
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -36,6 +37,7 @@ const NAV_ITEMS = [
   { path: '/cash-flow', label: 'Cash Flow Ledger', icon: TrendingUp },
   { path: '/reports', label: 'Reports & Analytics', icon: BarChart3 },
   { path: '/archived', label: 'Archived Records', icon: Archive },
+  { path: '/account', label: 'My Account', icon: UserCog },
   { path: '/users', label: 'Users & Roles', icon: UserCheck, adminOnly: true },
   { path: '/settings', label: 'System Settings', icon: Settings, adminOnly: true }
 ];
