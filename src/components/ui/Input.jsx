@@ -98,7 +98,12 @@ export function Select({ label, error, children, className = '', ...props }) {
         buttonRef.current?.focus();
       }
     };
-    const closeOnViewportChange = () => setOpen(false);
+    const closeOnViewportChange = (event) => {
+      if (event?.type === 'scroll' && menuRef.current?.contains(event.target)) {
+        return;
+      }
+      setOpen(false);
+    };
 
     document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
