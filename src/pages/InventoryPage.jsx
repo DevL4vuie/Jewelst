@@ -43,6 +43,8 @@ export default function InventoryPage() {
       color: v.color,
       stock,
       cost,
+      retail_price: Number(v.retail_price ?? v.selling_price ?? 0),
+      reseller_price: Number(v.reseller_price ?? v.selling_price ?? 0),
       selling_price: v.selling_price,
       stockValue,
       reorder_level: v.reorder_level,
@@ -110,9 +112,14 @@ export default function InventoryPage() {
       render: (r) => formatCurrency(r.cost)
     },
     {
-      header: 'Selling Price',
+      header: 'Retail Price',
       align: 'right',
-      render: (r) => formatCurrency(r.selling_price)
+      render: (r) => formatCurrency(r.retail_price)
+    },
+    {
+      header: 'Reseller Price',
+      align: 'right',
+      render: (r) => formatCurrency(r.reseller_price)
     },
     {
       header: 'Total Stock Value',
