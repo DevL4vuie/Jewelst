@@ -3,28 +3,33 @@ import { useData } from '../contexts/DataContext';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
 import { Input, Select, Textarea } from '../components/ui/Input';
 import StatusChip from '../components/ui/StatusChip';
 import DataTable from '../components/shared/DataTable';
-import { formatCurrency, calculateLandedCost } from '../lib/calculationUtils';
-import { Truck, Plus, Trash2, Eye, DollarSign } from 'lucide-react';
+import { formatCurrency } from '../lib/calculationUtils';
+import { Plus, Trash2, Eye, Edit2 } from 'lucide-react';
+
+const EMPTY_ITEM = { variant_id: '', quantity: '', unit_purchase_price: '' };
 
 export default function PurchasesPage() {
-  const { data, addPurchaseBatch } = useData();
+  const { data, addPurchaseBatch, updatePurchaseBatch, deletePurchaseBatch } = useData();
 
   const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [editingBatch, setEditingBatch] = useState(null);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [selectedBatchForView, setSelectedBatchForView] = useState(null);
+  const [batchToDelete, setBatchToDelete] = useState(null);
 
-  // New Batch Form State
+  // Batch Form State
   const [batchDate, setBatchDate] = useState('');
   const [supplier, setSupplier] = useState('');
+  const [batchStatus, setBatchStatus] = useState('Finalized');
   const [batchNotes, setBatchNotes] = useState('');
+  const [formError, setFormError] = useState('');
 
   // Items in batch
-  const [batchItems, setBatchItems] = useState([
-    { variant_id: '', quantity: '', unit_purchase_price: '' }
-  ]);
+  const [batchItems, setBatchItems] = useState([{ ...EMPTY_ITEM }]);
 
   // Batch expenses (Shipping, Packaging, Freight, etc.)
   const [batchExpenses, setBatchExpenses] = useState([]);
@@ -45,11 +50,50 @@ export default function PurchasesPage() {
     d => !data.variants.some(v => v.design_id === d.id && !v.archived_at)
   );
 
+  const openNewBatchModal = () => {
+    setEditingBatch(null);
+    setBatchDate(new Date().toISOString().slice(0, 10));
+    setSupplier('');
+    setBatchStatus('Finalized');
+    setBatchNotes('');
+    setBatchItems([{ ...EMPTY_ITEM }]);
+    setBatchExpenses([]);
+    setFormError('');
+    setBatchModalOpen(true);
+  };
+
+  const openEditBatchModal = (batch) => {
+    setEditingBatch(batch);
+    setBatchDate(batch.batch_date || '');
+    setSupplier(batch.supplier || '');
+    setBatchStatus(batch.status === 'Draft' ? 'Draft' : 'Finalized');
+    setBatchNotes(batch.notes || '');
+    setBatchItems(
+      batch.items?.length
+        ? batch.items.map(it => ({
+            id: it.id,
+            variant_id: it.variant_id || '',
+            quantity: String(it.quantity ?? ''),
+            unit_purchase_price: String(it.unit_purchase_price ?? '')
+          }))
+        : [{ ...EMPTY_ITEM }]
+    );
+    setBatchExpenses(
+      batch.expenses?.length
+        ? batch.expenses.map(ex => ({
+            id: ex.id,
+            type: ex.type || '',
+            amount: String(ex.amount ?? ''),
+            notes: ex.notes || ''
+          }))
+        : []
+    );
+    setFormError('');
+    setBatchModalOpen(true);
+  };
+
   const handleAddItemRow = () => {
-    setBatchItems(prev => [
-      ...prev,
-      { variant_id: '', quantity: '', unit_purchase_price: '' }
-    ]);
+    setBatchItems(prev => [...prev, { ...EMPTY_ITEM }]);
   };
 
   const handleRemoveItemRow = (idx) => {
@@ -57,10 +101,7 @@ export default function PurchasesPage() {
   };
 
   const handleAddExpenseRow = () => {
-    setBatchExpenses(prev => [
-      ...prev,
-      { type: '', amount: '', notes: '' }
-    ]);
+    setBatchExpenses(prev => [...prev, { type: '', amount: '', notes: '' }]);
   };
 
   const handleRemoveExpenseRow = (idx) => {
@@ -76,54 +117,80 @@ export default function PurchasesPage() {
 
   const handleSaveBatch = (e) => {
     e.preventDefault();
+    setFormError('');
+
     if (!supplier.trim()) {
-      alert('Please enter a supplier name.');
+      setFormError('Please enter a supplier name.');
       return;
     }
-    if (!batchDate || batchItems.length === 0 || batchItems.some(item => (
-      !item.variant_id || Number(item.quantity) < 1 || !item.unit_purchase_price
-    ))) {
-      alert('Enter a batch date and complete each product item with a variant, quantity, and unit purchase price.');
+    if (!batchDate) {
+      setFormError('Please select a batch date.');
       return;
     }
-    if (batchExpenses.some(expense => !expense.type || !expense.amount)) {
-      alert('Complete the type and amount for each batch expense.');
+    if (
+      batchItems.length === 0 ||
+      batchItems.some(item => (
+        !item.variant_id ||
+        Number(item.quantity) < 1 ||
+        item.unit_purchase_price === '' ||
+        Number(item.unit_purchase_price) < 0
+      ))
+    ) {
+      setFormError('Complete each product item with a variant, quantity (at least 1), and unit purchase price (0 or higher).');
+      return;
+    }
+    if (
+      batchExpenses.some(expense => (
+        !expense.type ||
+        expense.amount === '' ||
+        Number(expense.amount) < 0
+      ))
+    ) {
+      setFormError('Complete the type and amount (0 or higher) for each batch expense.');
       return;
     }
 
-    addPurchaseBatch({
+    const payload = {
       batch_date: batchDate,
-      supplier,
+      supplier: supplier.trim(),
+      status: batchStatus,
       notes: batchNotes,
       expenses: batchExpenses.map(ex => ({
-        id: 'exp-' + Date.now() + Math.random(),
+        ...(ex.id ? { id: ex.id } : {}),
         type: ex.type,
         amount: Number(ex.amount) || 0,
         notes: ex.notes
       })),
       items: batchItems.map(it => ({
+        ...(it.id ? { id: it.id } : {}),
         variant_id: it.variant_id,
         quantity: Number(it.quantity) || 0,
         unit_purchase_price: Number(it.unit_purchase_price) || 0
       }))
-    });
+    };
+
+    if (editingBatch) {
+      updatePurchaseBatch(editingBatch.id, payload);
+    } else {
+      addPurchaseBatch(payload);
+    }
 
     setBatchModalOpen(false);
-    setBatchDate('');
-    setSupplier('');
-    setBatchNotes('');
-    setBatchItems([{ variant_id: '', quantity: '', unit_purchase_price: '' }]);
-    setBatchExpenses([]);
+    setEditingBatch(null);
   };
 
   const batchesData = data.purchases.map(b => {
-    const totalPairs = b.items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
-    const totalBaseCost = b.items.reduce((sum, it) => sum + ((Number(it.quantity) || 0) * (Number(it.unit_purchase_price) || 0)), 0);
-    const totalExp = b.expenses.reduce((sum, ex) => sum + (Number(ex.amount) || 0), 0);
+    const items = Array.isArray(b.items) ? b.items : [];
+    const expenses = Array.isArray(b.expenses) ? b.expenses : [];
+    const totalPairs = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+    const totalBaseCost = items.reduce((sum, it) => sum + ((Number(it.quantity) || 0) * (Number(it.unit_purchase_price) || 0)), 0);
+    const totalExp = expenses.reduce((sum, ex) => sum + (Number(ex.amount) || 0), 0);
     const totalLanded = totalBaseCost + totalExp;
 
     return {
       ...b,
+      items,
+      expenses,
       totalPairs,
       totalBaseCost,
       totalExp,
@@ -165,23 +232,46 @@ export default function PurchasesPage() {
     {
       header: 'Status',
       align: 'center',
-      render: (r) => <StatusChip status="completed" label={r.status || 'Finalized'} />
+      render: (r) => (
+        <StatusChip
+          status={r.status === 'Draft' ? 'pending' : 'completed'}
+          label={r.status || 'Finalized'}
+        />
+      )
     },
     {
       header: 'Action',
       align: 'center',
       render: (r) => (
-        <Button
-          size="sm"
-          variant="default"
-          onClick={() => {
-            setSelectedBatchForView(r);
-            setDetailModalOpen(true);
-          }}
-        >
-          <Eye size={14} />
-          <span>View Items</span>
-        </Button>
+        <div className="flex flex-wrap justify-center gap-1">
+          <Button
+            size="sm"
+            variant="default"
+            onClick={() => {
+              setSelectedBatchForView(r);
+              setDetailModalOpen(true);
+            }}
+          >
+            <Eye size={14} />
+            <span>View</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="default"
+            onClick={() => openEditBatchModal(r)}
+          >
+            <Edit2 size={14} />
+            <span>Edit</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => setBatchToDelete(r)}
+            aria-label={`Delete batch from ${r.supplier}`}
+          >
+            <Trash2 size={14} />
+          </Button>
+        </div>
       )
     }
   ];
@@ -195,17 +285,7 @@ export default function PurchasesPage() {
             Supplier Batches, Expense Allocation & Landed Cost Per Pair
           </p>
         </div>
-        <Button
-          variant="primary"
-          onClick={() => {
-            setBatchDate('');
-            setSupplier('');
-            setBatchNotes('');
-            setBatchItems([{ variant_id: '', quantity: '', unit_purchase_price: '' }]);
-            setBatchExpenses([]);
-            setBatchModalOpen(true);
-          }}
-        >
+        <Button variant="primary" onClick={openNewBatchModal}>
           <Plus size={18} />
           <span>New Purchase Batch</span>
         </Button>
@@ -222,16 +302,34 @@ export default function PurchasesPage() {
         />
       </Card>
 
-      {/* New Purchase Batch Modal */}
+      {/* New / Edit Purchase Batch Modal */}
       <Modal
         isOpen={batchModalOpen}
         onClose={() => setBatchModalOpen(false)}
-        title="Record New Restock Batch"
+        title={editingBatch ? `Edit Batch - ${editingBatch.supplier}` : 'Record New Restock Batch'}
         tape="blue"
-        maxWidth="720px"
+        maxWidth="760px"
       >
         <form onSubmit={handleSaveBatch}>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-2">
+          {formError && (
+            <div
+              role="alert"
+              style={{
+                background: 'var(--coral)',
+                color: 'var(--ink)',
+                border: '2px solid var(--ink)',
+                borderRadius: '12px',
+                padding: '0.6rem',
+                marginBottom: '1rem',
+                fontWeight: 800,
+                fontSize: '0.85rem'
+              }}
+            >
+              {formError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-2">
             <Input
               label="Batch Date"
               type="date"
@@ -246,6 +344,15 @@ export default function PurchasesPage() {
               onChange={(e) => setSupplier(e.target.value)}
               placeholder="e.g. Marikina Footwear Artisans"
             />
+            <Select
+              label="Batch Status"
+              required
+              value={batchStatus}
+              onChange={(e) => setBatchStatus(e.target.value)}
+            >
+              <option value="Finalized">Finalized (Adds Stock)</option>
+              <option value="Draft">Draft (Save Without Stock)</option>
+            </Select>
           </div>
 
           <Textarea
@@ -305,6 +412,7 @@ export default function PurchasesPage() {
                     <label className="pos-label text-xs">Quantity</label>
                     <input
                       type="number"
+                      min="1"
                       className="pos-input"
                       style={{ minHeight: '38px', fontSize: '0.85rem' }}
                       value={item.quantity}
@@ -320,6 +428,8 @@ export default function PurchasesPage() {
                     <label className="pos-label text-xs">Unit Purchase Price</label>
                     <input
                       type="number"
+                      min="0"
+                      step="0.01"
                       className="pos-input"
                       style={{ minHeight: '38px', fontSize: '0.85rem' }}
                       value={item.unit_purchase_price}
@@ -339,6 +449,7 @@ export default function PurchasesPage() {
                       className="pos-btn--icon purchase-batch-item-row__remove"
                       style={{ width: '36px', height: '36px' }}
                       onClick={() => handleRemoveItemRow(idx)}
+                      aria-label="Remove item row"
                     >
                       <Trash2 size={14} />
                     </Button>
@@ -386,6 +497,8 @@ export default function PurchasesPage() {
                     <label className="pos-label text-xs">Amount (₱)</label>
                     <input
                       type="number"
+                      min="0"
+                      step="0.01"
                       className="pos-input"
                       style={{ minHeight: '38px', fontSize: '0.85rem' }}
                       value={exp.amount}
@@ -420,6 +533,7 @@ export default function PurchasesPage() {
                     className="pos-btn--icon purchase-batch-expense-row__remove"
                     style={{ width: '36px', height: '36px', alignSelf: 'flex-end' }}
                     onClick={() => handleRemoveExpenseRow(idx)}
+                    aria-label="Remove expense row"
                   >
                     <Trash2 size={14} />
                   </Button>
@@ -440,9 +554,11 @@ export default function PurchasesPage() {
           </div>
 
           <div className="flex justify-end gap-2 purchase-batch-actions">
-            <Button onClick={() => setBatchModalOpen(false)}>Cancel</Button>
+            <Button type="button" onClick={() => setBatchModalOpen(false)}>Cancel</Button>
             <Button type="submit" variant="primary">
-              Finalize & Save Batch ({formatCurrency(totalLandedBatch)})
+              {editingBatch
+                ? `Save Changes (${formatCurrency(totalLandedBatch)})`
+                : `${batchStatus === 'Draft' ? 'Save Draft' : 'Finalize & Save Batch'} (${formatCurrency(totalLandedBatch)})`}
             </Button>
           </div>
         </form>
@@ -458,8 +574,12 @@ export default function PurchasesPage() {
       >
         {selectedBatchForView && (
           <div>
-            <div className="flex justify-between text-sm font-bold mb-3 p-2" style={{ background: 'var(--light-blue)', borderRadius: '10px' }}>
+            <div className="flex flex-wrap justify-between items-center gap-2 text-sm font-bold mb-3 p-2" style={{ background: 'var(--light-blue)', borderRadius: '10px' }}>
               <span>Date: {selectedBatchForView.batch_date}</span>
+              <StatusChip
+                status={selectedBatchForView.status === 'Draft' ? 'pending' : 'completed'}
+                label={selectedBatchForView.status || 'Finalized'}
+              />
               <span>Total Landed: {formatCurrency(selectedBatchForView.totalLanded)}</span>
             </div>
 
@@ -511,12 +631,41 @@ export default function PurchasesPage() {
               </div>
             )}
 
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="default"
+                onClick={() => {
+                  const target = selectedBatchForView;
+                  setDetailModalOpen(false);
+                  openEditBatchModal(target);
+                }}
+              >
+                <Edit2 size={14} />
+                <span>Edit Batch</span>
+              </Button>
               <Button onClick={() => setDetailModalOpen(false)}>Close</Button>
             </div>
           </div>
         )}
       </Modal>
+
+      {/* Delete Confirmation */}
+      <ConfirmDialog
+        isOpen={Boolean(batchToDelete)}
+        onClose={() => setBatchToDelete(null)}
+        onConfirm={() => {
+          if (batchToDelete) {
+            deletePurchaseBatch(batchToDelete.id);
+          }
+        }}
+        title="Delete Purchase Batch"
+        message={
+          batchToDelete
+            ? `Permanently delete the batch from "${batchToDelete.supplier}" (${batchToDelete.batch_date})? This will also adjust stock and landed cost calculations.`
+            : ''
+        }
+        confirmText="Delete Batch"
+      />
     </div>
   );
 }

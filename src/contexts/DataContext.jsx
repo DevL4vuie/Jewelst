@@ -701,15 +701,17 @@ export function DataProvider({ children }) {
   };
 
   // Purchases
-  const addPurchaseBatch = (batchData) => {
-    const totalQty = batchData.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
-    const totalExp = batchData.expenses.reduce((sum, exp) => sum + (Number(exp.amount) || 0), 0);
+  const buildPurchaseBatchPayload = (batchData, existingId = null) => {
+    const items = Array.isArray(batchData.items) ? batchData.items : [];
+    const expenses = Array.isArray(batchData.expenses) ? batchData.expenses : [];
+    const totalQty = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+    const totalExp = expenses.reduce((sum, exp) => sum + (Number(exp.amount) || 0), 0);
     const allocatedPerPair = totalQty > 0 ? totalExp / totalQty : 0;
 
-    const itemsWithCost = batchData.items.map((item, idx) => {
+    const itemsWithCost = items.map((item, idx) => {
       const unitPrice = Number(item.unit_purchase_price) || 0;
       return {
-        id: createRecordId(`pitem-${idx}`),
+        id: item.id || createRecordId(`pitem-${idx}`),
         variant_id: item.variant_id,
         quantity: Number(item.quantity) || 0,
         unit_purchase_price: unitPrice,
@@ -718,19 +720,54 @@ export function DataProvider({ children }) {
       };
     });
 
-    const newBatch = {
-      ...batchData,
-      id: createRecordId('batch'),
-      status: 'Finalized',
-      items: itemsWithCost
-    };
+    const normalizedExpenses = expenses.map((exp, idx) => ({
+      id: exp.id || createRecordId(`pexp-${idx}`),
+      type: exp.type,
+      amount: Number(exp.amount) || 0,
+      notes: exp.notes || ''
+    }));
 
+    return {
+      batch: {
+        ...batchData,
+        id: existingId || createRecordId('batch'),
+        status: batchData.status === 'Draft' ? 'Draft' : 'Finalized',
+        items: itemsWithCost,
+        expenses: normalizedExpenses
+      },
+      totalQty
+    };
+  };
+
+  const addPurchaseBatch = (batchData) => {
+    const { batch: newBatch, totalQty } = buildPurchaseBatchPayload(batchData);
     setData(prev => ({
       ...prev,
       purchases: [newBatch, ...prev.purchases]
     }));
-    logActivity('Purchase Batch Saved', `Batch from ${newBatch.supplier}: ${totalQty} pairs, total landed cost calculated`);
+    logActivity('Purchase Batch Saved', `Batch from ${newBatch.supplier} (${newBatch.status}): ${totalQty} pairs, total landed cost calculated`);
     return newBatch;
+  };
+
+  const updatePurchaseBatch = (id, batchData) => {
+    const { batch: updatedBatch, totalQty } = buildPurchaseBatchPayload(batchData, id);
+    setData(prev => ({
+      ...prev,
+      purchases: prev.purchases.map(b => (b.id === id ? updatedBatch : b))
+    }));
+    logActivity('Purchase Batch Updated', `Updated batch from ${updatedBatch.supplier} (${updatedBatch.status}): ${totalQty} pairs`);
+    return updatedBatch;
+  };
+
+  const deletePurchaseBatch = (id) => {
+    const target = data.purchases.find(b => b.id === id);
+    setData(prev => ({
+      ...prev,
+      purchases: prev.purchases.filter(b => b.id !== id)
+    }));
+    if (target) {
+      logActivity('Purchase Batch Deleted', `Deleted batch from ${target.supplier} (${target.batch_date || 'no date'})`);
+    }
   };
 
   // Sales (POS)
@@ -1222,6 +1259,8 @@ export function DataProvider({ children }) {
       deleteVariant,
       // Purchases
       addPurchaseBatch,
+      updatePurchaseBatch,
+      deletePurchaseBatch,
       // Sales
       recordSale,
       voidSale,
