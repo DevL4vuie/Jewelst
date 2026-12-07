@@ -29,7 +29,21 @@ export default function PurchasesPage() {
   // Batch expenses (Shipping, Packaging, Freight, etc.)
   const [batchExpenses, setBatchExpenses] = useState([]);
 
-  const activeVariants = data.variants.filter(v => !v.archived_at);
+  const activeDesigns = data.designs.filter(d => !d.archived_at);
+  const designMap = new Map(data.designs.map(d => [d.id, d]));
+  const categoryMap = new Map(data.categories.map(c => [c.id, c]));
+
+  const activeVariants = data.variants
+    .filter(v => !v.archived_at)
+    .sort((a, b) => {
+      const desA = designMap.get(a.design_id)?.name || '';
+      const desB = designMap.get(b.design_id)?.name || '';
+      return desA.localeCompare(desB) || String(a.size).localeCompare(String(b.size)) || String(a.color).localeCompare(String(b.color));
+    });
+
+  const designsWithoutVariants = activeDesigns.filter(
+    d => !data.variants.some(v => v.design_id === d.id && !v.archived_at)
+  );
 
   const handleAddItemRow = () => {
     setBatchItems(prev => [
@@ -243,12 +257,19 @@ export default function PurchasesPage() {
 
           {/* Items Section */}
           <div style={{ background: 'var(--light-blue)', padding: '1rem', borderRadius: '14px', border: '2px solid var(--ink)', margin: '1rem 0' }}>
-            <div className="flex justify-between items-center mb-2">
+            <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
               <span className="font-bold text-sm">BATCH ITEMS (PAIRS & BASE UNIT PRICES)</span>
               <Button size="sm" variant="default" onClick={handleAddItemRow} type="button">
                 <Plus size={14} /> Add Product Item
               </Button>
             </div>
+
+            {designsWithoutVariants.length > 0 && (
+              <div className="text-xs font-bold mb-2 p-2" style={{ background: 'var(--butter-soft)', border: '1.5px solid var(--ink)', borderRadius: '8px' }}>
+                Designs with no variants yet (add a variant in Products &amp; Designs to restock):{' '}
+                {designsWithoutVariants.map(d => d.name).join(', ')}
+              </div>
+            )}
 
             <div className="flex flex-col gap-2">
               {batchItems.map((item, idx) => (
@@ -257,6 +278,8 @@ export default function PurchasesPage() {
                     <Select
                       label="Sandal Variant"
                       required
+                      searchable
+                      searchPlaceholder="Search by category, design, size, or color..."
                       value={item.variant_id}
                       style={{ minHeight: '38px', fontSize: '0.85rem' }}
                       onChange={(e) => {
@@ -267,10 +290,11 @@ export default function PurchasesPage() {
                     >
                       <option value="" disabled>Select a variant</option>
                       {activeVariants.map(v => {
-                        const des = data.designs.find(d => d.id === v.design_id);
+                        const des = designMap.get(v.design_id);
+                        const cat = des ? categoryMap.get(des.category_id) : null;
                         return (
                           <option key={v.id} value={v.id}>
-                            {des?.name || 'Design'} - Size {v.size} ({v.color})
+                            {cat?.name ? `[${cat.name}] ` : ''}{des?.name || 'Design'} - Size {v.size} ({v.color})
                           </option>
                         );
                       })}

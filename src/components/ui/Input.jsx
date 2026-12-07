@@ -12,7 +12,7 @@ export function Input({ label, error, className = '', ...props }) {
   );
 }
 
-export function Select({ label, error, children, className = '', ...props }) {
+export function Select({ label, error, children, className = '', searchable = false, searchPlaceholder = 'Search...', ...props }) {
   const {
     value,
     defaultValue,
@@ -29,16 +29,23 @@ export function Select({ label, error, children, className = '', ...props }) {
   } = props;
   const [open, setOpen] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const buttonRef = useRef(null);
   const menuRef = useRef(null);
+  const searchInputRef = useRef(null);
   const [menuStyle, setMenuStyle] = useState(null);
   const options = React.Children.toArray(children)
     .filter(child => React.isValidElement(child) && child.type === 'option')
     .map(child => ({
       value: String(child.props.value ?? child.props.children ?? ''),
       label: child.props.children,
+      labelText: React.Children.toArray(child.props.children).join('').toLowerCase(),
       disabled: child.props.disabled || child.props.value === ''
     }));
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const visibleOptions = searchable && normalizedSearch
+    ? options.filter(option => !option.disabled && option.labelText.includes(normalizedSearch))
+    : options;
   const selectedValue = value === undefined
     ? String(defaultValue ?? options[0]?.value ?? '')
     : String(value ?? '');
@@ -82,7 +89,14 @@ export function Select({ label, error, children, className = '', ...props }) {
   };
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) {
+      setSearchQuery('');
+      return undefined;
+    }
+
+    if (searchable) {
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    }
 
     const handlePointerDown = (event) => {
       if (
@@ -182,19 +196,45 @@ export function Select({ label, error, children, className = '', ...props }) {
               role="listbox"
               aria-labelledby={id ? `${id}-label` : undefined}
             >
-              {options.map((option, index) => (
-                <button
-                  key={`${option.value}-${index}`}
-                  type="button"
-                  className={`pos-select-option${option.value === selectedValue ? ' selected' : ''}`}
-                  role="option"
-                  aria-selected={option.value === selectedValue}
-                  disabled={option.disabled}
-                  onClick={() => selectOption(option)}
-                >
-                  {option.label}
-                </button>
-              ))}
+              {searchable && (
+                <div style={{ position: 'sticky', top: 0, background: 'var(--paper)', padding: '0.25rem', zIndex: 1 }}>
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    className="pos-input"
+                    style={{ minHeight: '36px', fontSize: '0.85rem', padding: '0.35rem 0.65rem' }}
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setOpen(false);
+                        buttonRef.current?.focus();
+                      }
+                    }}
+                    placeholder={searchPlaceholder}
+                    aria-label={searchPlaceholder}
+                  />
+                </div>
+              )}
+              {visibleOptions.length === 0 ? (
+                <div className="pos-select-option" style={{ opacity: 0.6, cursor: 'default' }}>
+                  No matching options
+                </div>
+              ) : (
+                visibleOptions.map((option, index) => (
+                  <button
+                    key={`${option.value}-${index}`}
+                    type="button"
+                    className={`pos-select-option${option.value === selectedValue ? ' selected' : ''}`}
+                    role="option"
+                    aria-selected={option.value === selectedValue}
+                    disabled={option.disabled}
+                    onClick={() => selectOption(option)}
+                  >
+                    {option.label}
+                  </button>
+                ))
+              )}
             </div>,
             document.body
           )
